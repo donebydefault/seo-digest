@@ -35,7 +35,9 @@ window:
   search_console_lag_days: 3
 
 output:
-  # Where to write the markdown digest.
+  # Where to write the markdown digest. This path is trusted: it is written
+  # exactly as given (relative to where you run the tool), so point it at a
+  # location you intend.
   file: "digest.md"
 
 email:

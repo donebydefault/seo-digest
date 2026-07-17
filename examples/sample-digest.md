@@ -1,6 +1,6 @@
 # Corner Coffee (example) - Weekly SEO & Traffic Digest
 
-**Week of 2026-07-08 to 2026-07-14**, compared with the prior 7 days.
+Comparing the most recent 7 days with the previous 7. Each section below shows its own exact date range, because Search Console data lags a few days behind Analytics.
 
 ## Summary
 
@@ -11,6 +11,8 @@
 - **Sessions:** 1,510 (+2.2%)
 
 ## Search performance (Google Search Console)
+
+_Search Console data for 2026-07-08 to 2026-07-14 (it lags a few days behind Analytics)._
 
 | Metric | This week | Last week | Change |
 | --- | --: | --: | --: |
@@ -48,6 +50,8 @@
 | https://example.com/hours | 140 | 4,300 |
 
 ## Website traffic (Google Analytics 4)
+
+_Analytics data for 2026-07-10 to 2026-07-16._
 
 | Metric | This week | Last week | Change |
 | --- | --: | --: | --: |

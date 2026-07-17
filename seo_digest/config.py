@@ -59,6 +59,25 @@ class Config:
         return pid if pid.startswith("properties/") else f"properties/{pid}"
 
 
+def _int_field(value, name: str, default: int) -> int:
+    """Coerce a config value to int, or raise a clear ConfigError.
+
+    A missing key (None) falls back to the default. A present-but-wrong value
+    (a string typo, a null, a fractional number) fails early with a readable
+    message instead of a raw TypeError/ValueError traceback later.
+    """
+    if value is None:
+        return default
+    if isinstance(value, bool):  # bool is an int subclass; reject it explicitly
+        raise ConfigError(f"{name} must be a whole number, got {value!r}.")
+    if isinstance(value, float) and not value.is_integer():
+        raise ConfigError(f"{name} must be a whole number, got {value!r}.")
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ConfigError(f"{name} must be a whole number, got {value!r}.")
+
+
 def _require_yaml():
     try:
         import yaml  # noqa: F401
@@ -90,13 +109,13 @@ def load_config(path: str | Path = "config.yaml") -> Config:
         site_name=str(site.get("name") or "My Website").strip(),
         ga4_property_id=str(site.get("ga4_property_id") or "").strip(),
         search_console_site=str(site.get("search_console_site") or "").strip(),
-        window_days=int(window.get("days", 7)),
-        search_console_lag_days=int(window.get("search_console_lag_days", 3)),
+        window_days=_int_field(window.get("days"), "window.days", 7),
+        search_console_lag_days=_int_field(window.get("search_console_lag_days"), "window.search_console_lag_days", 3),
         output_file=str(output.get("file") or "digest.md").strip(),
         email=EmailConfig(
             enabled=bool(email.get("enabled", False)),
             smtp_host=str(email.get("smtp_host") or "").strip(),
-            smtp_port=int(email.get("smtp_port", 465)),
+            smtp_port=_int_field(email.get("smtp_port"), "email.smtp_port", 465),
             username=str(email.get("username") or "").strip(),
             from_address=str(email.get("from_address") or "").strip(),
             to_addresses=[str(a).strip() for a in (email.get("to_addresses") or []) if str(a).strip()],

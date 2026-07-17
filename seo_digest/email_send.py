@@ -8,6 +8,7 @@ file. Sending is off by default and only happens when you ask for it.
 from __future__ import annotations
 
 import smtplib
+import ssl
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from html import escape
@@ -29,31 +30,41 @@ def _markdown_to_basic_html(markdown_text: str) -> str:
     lines = markdown_text.splitlines()
     html: list[str] = []
     in_table = False
+    seen_separator = False
 
     def close_table():
-        nonlocal in_table
+        nonlocal in_table, seen_separator
         if in_table:
             html.append("</table>")
             in_table = False
+        seen_separator = False
+
+    def _is_separator(text: str) -> bool:
+        inner = text.replace("|", "").strip()
+        return bool(inner) and set(inner) <= {"-", ":", " "}
 
     for line in lines:
         stripped = line.strip()
-        if stripped.startswith("|") and set(stripped.replace("|", "").strip()) <= {"-", ":", " "}:
-            # Table separator row, skip it.
-            continue
         if stripped.startswith("|"):
             cells = [c.strip() for c in stripped.strip("|").split("|")]
             if not in_table:
+                # First pipe-line opens the table as its header row.
                 html.append('<table cellpadding="6" style="border-collapse:collapse;font-size:13px;">')
                 in_table = True
+                seen_separator = False
                 html.append("<tr>" + "".join(
                     f'<th style="border-bottom:2px solid #ddd;text-align:left;">{escape(c)}</th>'
                     for c in cells
                 ) + "</tr>")
-            else:
-                html.append("<tr>" + "".join(
-                    f'<td style="border-bottom:1px solid #eee;">{escape(c)}</td>' for c in cells
-                ) + "</tr>")
+                continue
+            if not seen_separator and _is_separator(stripped):
+                # Only the one header/body separator row is dropped; a later data
+                # row that happens to be all dashes is kept.
+                seen_separator = True
+                continue
+            html.append("<tr>" + "".join(
+                f'<td style="border-bottom:1px solid #eee;">{escape(c)}</td>' for c in cells
+            ) + "</tr>")
             continue
 
         close_table()
@@ -94,15 +105,20 @@ def send_digest(cfg: EmailConfig, subject: str, markdown_text: str) -> None:
     msg.attach(MIMEText(markdown_text, "plain", "utf-8"))
     msg.attach(MIMEText(_markdown_to_basic_html(markdown_text), "html", "utf-8"))
 
+    # Verify the server's TLS certificate on both paths. smtplib does NOT do this
+    # by default (its fallback context is unverified), which would let an on-path
+    # attacker capture the SMTP password. create_default_context() verifies the
+    # certificate chain and hostname.
+    context = ssl.create_default_context()
     try:
         if cfg.smtp_port == 465:
-            with smtplib.SMTP_SSL(cfg.smtp_host, cfg.smtp_port) as server:
+            with smtplib.SMTP_SSL(cfg.smtp_host, cfg.smtp_port, context=context) as server:
                 server.login(cfg.username, cfg.password)
                 server.sendmail(cfg.from_address, cfg.to_addresses, msg.as_string())
         else:
             with smtplib.SMTP(cfg.smtp_host, cfg.smtp_port) as server:
-                server.starttls()
+                server.starttls(context=context)
                 server.login(cfg.username, cfg.password)
                 server.sendmail(cfg.from_address, cfg.to_addresses, msg.as_string())
-    except (smtplib.SMTPException, OSError) as exc:
+    except (smtplib.SMTPException, ssl.SSLError, OSError) as exc:
         raise EmailError(f"Failed to send digest email: {exc}") from exc

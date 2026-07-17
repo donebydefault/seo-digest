@@ -132,14 +132,17 @@ Edit `config.yaml`:
 - `site.ga4_property_id` - the number from Step 3 (or leave `""` to skip GA4)
 - `site.search_console_site` - `sc-domain:...` or the URL (or `""` to skip)
 
-Point the tool at the secret key **by environment variable**, never in the file:
+Point the tool at the secret key **by environment variable**, never in the file.
+Keep the key **outside the repo folder** (for example `~/.config/seo-digest/`) so
+it can never be swept into a commit. The tool warns you if it sees the key inside
+the project directory.
 
 ```bash
 # macOS / Linux
-export SEO_DIGEST_SERVICE_ACCOUNT="/full/path/to/the-downloaded-key.json"
+export SEO_DIGEST_SERVICE_ACCOUNT="$HOME/.config/seo-digest/key.json"
 
 # Windows PowerShell
-$env:SEO_DIGEST_SERVICE_ACCOUNT = "C:\full\path\to\the-downloaded-key.json"
+$env:SEO_DIGEST_SERVICE_ACCOUNT = "$HOME\.config\seo-digest\key.json"
 ```
 
 ---
@@ -202,10 +205,13 @@ Pick the option that fits the person:
   two env vars in that scheduled context.
 - **They would rather not run a server:** use the included GitHub Actions
   workflow at `.github/workflows/weekly-digest.yml`. It runs free on a schedule.
-  Store the key and password as repo Actions secrets
-  (`SEO_DIGEST_SERVICE_ACCOUNT_JSON` and `SEO_DIGEST_SMTP_PASSWORD`). Read the
-  comments at the top of that file for the exact clicks. Note their config.yaml
-  must be available to the run (it is gitignored by default).
+  Nothing sensitive gets committed: store three encrypted repo Actions secrets
+  and the workflow materializes the config at run time, then deletes it.
+  - `SEO_DIGEST_CONFIG_B64` - base64 of their finished `config.yaml`
+  - `SEO_DIGEST_SERVICE_ACCOUNT_JSON` - the key file's contents
+  - `SEO_DIGEST_SMTP_PASSWORD` - the SMTP password
+  Do NOT tell them to commit `config.yaml` or to remove it from `.gitignore`.
+  The comments at the top of the workflow file have the exact steps.
 
 Recommend Monday morning so they start the week with it.
 

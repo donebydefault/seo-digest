@@ -114,5 +114,96 @@ class TestMarkdown(unittest.TestCase):
         self.assertIn("donebydefault.com", self.md)
 
 
+class TestCellSanitization(unittest.TestCase):
+    def test_neutralizes_html_injection(self):
+        out = digest._cell('<img src=x onerror="alert(document.cookie)">')
+        self.assertNotIn("<img", out)
+        self.assertNotIn("<", out)
+        self.assertIn("&lt;img", out)
+
+    def test_removes_pipe(self):
+        self.assertNotIn("|", digest._cell("brand | tagline"))
+
+    def test_flattens_newlines_and_controls(self):
+        self.assertEqual(digest._cell("a\nb\tc"), "a b c")
+
+    def test_defangs_markdown_link_and_code(self):
+        out = digest._cell("[click](javascript:alert(1))`x`")
+        self.assertNotIn("[", out)
+        self.assertNotIn("`", out)
+
+    def test_empty_becomes_dash(self):
+        self.assertEqual(digest._cell(""), "-")
+
+    def test_injection_does_not_reach_markdown_raw(self):
+        payload = '<img src=x onerror=alert(1)>'
+        gsc = {
+            "current": {
+                "totals": {"clicks": 5, "impressions": 100, "ctr": 5.0, "position": 3.0},
+                "top_queries": [{"query": payload, "clicks": 5, "impressions": 100, "ctr": 5.0, "position": 3.0}],
+                "top_pages": [],
+            },
+            "prior": {"totals": {"clicks": 4, "impressions": 90, "ctr": 4.4, "position": 3.2},
+                      "top_queries": [], "top_pages": []},
+        }
+        md = digest.build_markdown("X", digest.date_windows(anchor=date(2026, 7, 17)), gsc, None)
+        self.assertNotIn("<img", md)
+        self.assertIn("&lt;img", md)
+
+
+class TestZeroDataDirection(unittest.TestCase):
+    def test_lost_all_data_is_not_improved(self):
+        # Current week empty (position 0), prior had data -> must not say "improved".
+        label = digest.change_label(0.0, 13.1, lower_is_better=True, point_delta=True, zero_is_missing=True)
+        self.assertEqual(label, "no data yet")
+
+    def test_new_site_first_ranking_is_not_declined(self):
+        label = digest.change_label(12.4, 0.0, lower_is_better=True, point_delta=True, zero_is_missing=True)
+        self.assertEqual(label, "no data yet")
+
+    def test_fmt_position_zero_is_na(self):
+        self.assertEqual(digest._fmt_position(0), "n/a")
+        self.assertEqual(digest._fmt_position(12.4), "12.4")
+
+    def test_no_negative_zero_percent(self):
+        # A tiny negative change must not render "-0.0%".
+        self.assertEqual(digest.change_label(999.9, 1000.0), "no change")
+
+
+class TestSectionDateRanges(unittest.TestCase):
+    def test_each_section_shows_its_own_window(self):
+        w = digest.date_windows(anchor=date(2026, 7, 17))
+        md = digest.build_markdown("X", w, SAMPLE_GSC, SAMPLE_GA4)
+        self.assertIn(w["gsc_current_end"], md)   # GSC window
+        self.assertIn(w["ga4_current_end"], md)   # GA4 window (3 days later)
+        self.assertNotEqual(w["gsc_current_end"], w["ga4_current_end"])
+
+
+class TestConfigIntCoercion(unittest.TestCase):
+    def test_helpers(self):
+        from seo_digest.config import ConfigError, _int_field
+        self.assertEqual(_int_field(None, "x", 7), 7)
+        self.assertEqual(_int_field("5", "x", 0), 5)
+        self.assertEqual(_int_field(5, "x", 0), 5)
+        for bad in ("abc", 7.9, True):
+            with self.assertRaises(ConfigError):
+                _int_field(bad, "x", 0)
+
+
+class TestEmailParser(unittest.TestCase):
+    def test_keeps_all_dash_data_row(self):
+        from seo_digest.email_send import _markdown_to_basic_html
+        md = "| Query | Clicks |\n| --- | --: |\n| - | - |\n"
+        html = _markdown_to_basic_html(md)
+        # Header row + one data row survive; only the separator is dropped.
+        self.assertEqual(html.count("<tr>"), 2)
+
+    def test_escapes_html_in_cells(self):
+        from seo_digest.email_send import _markdown_to_basic_html
+        html = _markdown_to_basic_html("| <b>x</b> | 1 |\n| --- | --- |\n")
+        self.assertNotIn("<b>x</b>", html)
+        self.assertIn("&lt;b&gt;", html)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

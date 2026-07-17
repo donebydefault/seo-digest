@@ -1,15 +1,18 @@
 # --- Secrets: never commit these ---
+# Config can hold your email + property settings; keep every variant out.
 config.yaml
+config.yml
+config.*.yaml
+config.*.yml
+!config.example.yaml
 *.env
 .env
 .env.*
-# Service-account keys and any downloaded Google credentials
-service-account*.json
-*-service-account.json
-*service_account*.json
-credentials*.json
-*-sa.json
-client_secret*.json
+# Service-account keys arrive with unpredictable names (Google Cloud downloads
+# them as "<project-id>-<hash>.json"). Nothing in this repo is meant to be a
+# tracked .json, so ignore ALL of them by default. This is the line that stops a
+# private key from being committed under any name.
+*.json
 secrets/
 # --- Generated output ---
 digest.md

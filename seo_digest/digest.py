@@ -6,6 +6,7 @@ report can be tested with fixtures and no network access.
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 
 # ---------------------------------------------------------------------------
@@ -75,6 +76,36 @@ def _fmt_duration(seconds) -> str:
     return f"{m}m {s:02d}s"
 
 
+def _fmt_position(p) -> str:
+    """Average position, or 'n/a' when 0 (Search Console's empty-week sentinel)."""
+    try:
+        val = float(p)
+    except (TypeError, ValueError):
+        return str(p)
+    return "n/a" if val == 0 else f"{val:.1f}"
+
+
+def _cell(value) -> str:
+    """Sanitize a free-text value (a search query, page path, or channel name)
+    before it enters a markdown table.
+
+    Search Console reports whatever queries a site accrues impressions for, and a
+    third party can influence those strings, so treat them as untrusted. We
+    neutralize raw HTML (so a markdown renderer that passes HTML through cannot
+    execute an injected `<img onerror=...>`), defang markdown link/image/code
+    syntax, flatten newlines and control characters, and remove the table
+    delimiter so a stray pipe cannot add or shift columns.
+    """
+    s = "".join(ch if ch >= " " else " " for ch in str(value))
+    s = re.sub(r"\s+", " ", s).strip()
+    s = (
+        s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        .replace("[", "&#91;").replace("]", "&#93;").replace("`", "&#96;")
+    )
+    s = s.replace("|", "/")
+    return s or "-"
+
+
 def pct_change(current, prior):
     """Percent change from prior to current. None if it cannot be computed."""
     try:
@@ -88,18 +119,25 @@ def pct_change(current, prior):
 
 
 def change_label(current, prior, lower_is_better: bool = False,
-                 point_delta: bool = False) -> str:
+                 point_delta: bool = False, zero_is_missing: bool = False) -> str:
     """Human phrase for a week-over-week change.
 
     point_delta=True shows an absolute delta (for rates/positions) instead of a
     percentage. lower_is_better flips the wording for metrics like average
-    position, where a decrease is an improvement.
+    position, where a decrease is an improvement. zero_is_missing=True treats a 0
+    on either side as "no data" rather than a real measurement: Search Console
+    returns position/CTR of 0 for an empty week, and computing a direction across
+    that boundary would report the opposite of the truth (a brand-new site that
+    started ranking would read as "declined").
     """
     try:
         cur = float(current)
         pri = float(prior)
     except (TypeError, ValueError):
         return "n/a"
+
+    if zero_is_missing and (cur == 0 or pri == 0):
+        return "no data yet"
 
     if point_delta:
         delta = cur - pri
@@ -114,6 +152,9 @@ def change_label(current, prior, lower_is_better: bool = False,
             return "no change"
         return "new this week"
     pct = pct_change(cur, pri)
+    if abs(round(pct, 1)) < 0.05:
+        # Guard against a "-0.0%" artifact from a tiny negative change.
+        return "no change"
     sign = "+" if pct >= 0 else ""
     return f"{sign}{pct:.1f}%"
 
@@ -174,8 +215,8 @@ def _summary_bullets(gsc: dict | None, ga4: dict | None) -> list[str]:
             f"({change_label(c['impressions'], p['impressions'])})"
         )
         bullets.append(
-            f"- **Average position:** {_fmt_float(c['position'])} "
-            f"({change_label(c['position'], p['position'], lower_is_better=True, point_delta=True)})"
+            f"- **Average position:** {_fmt_position(c['position'])} "
+            f"({change_label(c['position'], p['position'], lower_is_better=True, point_delta=True, zero_is_missing=True)})"
         )
     if ga4:
         c, p = ga4["current"]["summary"], ga4["prior"]["summary"]
@@ -190,7 +231,7 @@ def _summary_bullets(gsc: dict | None, ga4: dict | None) -> list[str]:
     return bullets
 
 
-def _gsc_section(gsc: dict) -> str:
+def _gsc_section(gsc: dict, windows: dict) -> str:
     c, p = gsc["current"], gsc["prior"]
     ct, pt = c["totals"], p["totals"]
 
@@ -200,8 +241,8 @@ def _gsc_section(gsc: dict) -> str:
         [
             ["Clicks", _fmt_int(ct["clicks"]), _fmt_int(pt["clicks"]), change_label(ct["clicks"], pt["clicks"])],
             ["Impressions", _fmt_int(ct["impressions"]), _fmt_int(pt["impressions"]), change_label(ct["impressions"], pt["impressions"])],
-            ["Avg CTR", f"{_fmt_float(ct['ctr'], 2)}%", f"{_fmt_float(pt['ctr'], 2)}%", change_label(ct["ctr"], pt["ctr"], point_delta=True)],
-            ["Avg position", _fmt_float(ct["position"]), _fmt_float(pt["position"]), change_label(ct["position"], pt["position"], lower_is_better=True, point_delta=True)],
+            ["Avg CTR", f"{_fmt_float(ct['ctr'], 2)}%", f"{_fmt_float(pt['ctr'], 2)}%", change_label(ct["ctr"], pt["ctr"], point_delta=True, zero_is_missing=True)],
+            ["Avg position", _fmt_position(ct["position"]), _fmt_position(pt["position"]), change_label(ct["position"], pt["position"], lower_is_better=True, point_delta=True, zero_is_missing=True)],
         ],
     )
 
@@ -209,7 +250,7 @@ def _gsc_section(gsc: dict) -> str:
         ["Query", "Clicks", "Impressions", "Avg position"],
         ["l", "r", "r", "r"],
         [
-            [q["query"], _fmt_int(q["clicks"]), _fmt_int(q["impressions"]), _fmt_float(q["position"])]
+            [_cell(q["query"]), _fmt_int(q["clicks"]), _fmt_int(q["impressions"]), _fmt_position(q["position"])]
             for q in c["top_queries"][:10]
         ],
     ) or "_No query data yet._"
@@ -218,17 +259,18 @@ def _gsc_section(gsc: dict) -> str:
     rising_tbl = _md_table(
         ["Query", "Impressions", "Gain vs last week"],
         ["l", "r", "r"],
-        [[r["query"], _fmt_int(r["impressions"]), f"+{_fmt_int(r['delta'])}"] for r in risers],
+        [[_cell(r["query"]), _fmt_int(r["impressions"]), f"+{_fmt_int(r['delta'])}"] for r in risers],
     ) or "_No rising queries this week._"
 
     top_p = _md_table(
         ["Page", "Clicks", "Impressions"],
         ["l", "r", "r"],
-        [[q["page"], _fmt_int(q["clicks"]), _fmt_int(q["impressions"])] for q in c["top_pages"][:10]],
+        [[_cell(q["page"]), _fmt_int(q["clicks"]), _fmt_int(q["impressions"])] for q in c["top_pages"][:10]],
     ) or "_No page data yet._"
 
     return "\n\n".join([
         "## Search performance (Google Search Console)",
+        f"_Search Console data for {windows['gsc_current_start']} to {windows['gsc_current_end']} (it lags a few days behind Analytics)._",
         metrics_table,
         "### Top queries this week",
         top_q,
@@ -239,7 +281,7 @@ def _gsc_section(gsc: dict) -> str:
     ])
 
 
-def _ga4_section(ga4: dict) -> str:
+def _ga4_section(ga4: dict, windows: dict) -> str:
     c, p = ga4["current"], ga4["prior"]
     cs, ps = c["summary"], p["summary"]
 
@@ -252,24 +294,25 @@ def _ga4_section(ga4: dict) -> str:
             ["Sessions", _fmt_int(cs["sessions"]), _fmt_int(ps["sessions"]), change_label(cs["sessions"], ps["sessions"])],
             ["Pageviews", _fmt_int(cs["screenPageViews"]), _fmt_int(ps["screenPageViews"]), change_label(cs["screenPageViews"], ps["screenPageViews"])],
             ["Avg session", _fmt_duration(cs["averageSessionDuration"]), _fmt_duration(ps["averageSessionDuration"]), change_label(cs["averageSessionDuration"], ps["averageSessionDuration"])],
-            ["Engagement rate", f"{_fmt_float(cs['engagementRate'] * 100, 1)}%", f"{_fmt_float(ps['engagementRate'] * 100, 1)}%", change_label(cs["engagementRate"] * 100, ps["engagementRate"] * 100, point_delta=True)],
+            ["Engagement rate", f"{_fmt_float(cs['engagementRate'] * 100, 1)}%", f"{_fmt_float(ps['engagementRate'] * 100, 1)}%", change_label(cs["engagementRate"] * 100, ps["engagementRate"] * 100, point_delta=True, zero_is_missing=True)],
         ],
     )
 
     top_p = _md_table(
         ["Page", "Views"],
         ["l", "r"],
-        [[pg["page"], _fmt_int(pg["views"])] for pg in c["top_pages"][:10]],
+        [[_cell(pg["page"]), _fmt_int(pg["views"])] for pg in c["top_pages"][:10]],
     ) or "_No page data yet._"
 
     channels = _md_table(
         ["Channel", "Sessions"],
         ["l", "r"],
-        [[ch["channel"], _fmt_int(ch["sessions"])] for ch in c["channels"][:10]],
+        [[_cell(ch["channel"]), _fmt_int(ch["sessions"])] for ch in c["channels"][:10]],
     ) or "_No channel data yet._"
 
     return "\n\n".join([
         "## Website traffic (Google Analytics 4)",
+        f"_Analytics data for {windows['ga4_current_start']} to {windows['ga4_current_end']}._",
         metrics_table,
         "### Most-viewed pages",
         top_p,
@@ -282,14 +325,11 @@ def build_markdown(site_name: str, windows: dict, gsc: dict | None = None,
                    ga4: dict | None = None, generated_on: str | None = None) -> str:
     """Assemble the full markdown digest. gsc/ga4 are {"current":..., "prior":...} or None."""
     parts: list[str] = [f"# {site_name} - Weekly SEO & Traffic Digest"]
-
-    if gsc:
-        week_line = f"**Week of {windows['gsc_current_start']} to {windows['gsc_current_end']}**"
-    elif ga4:
-        week_line = f"**Week of {windows['ga4_current_start']} to {windows['ga4_current_end']}**"
-    else:
-        week_line = "**No data sources enabled.**"
-    parts.append(f"{week_line}, compared with the prior {windows['window_days']} days.")
+    parts.append(
+        f"Comparing the most recent {windows['window_days']} days with the previous "
+        f"{windows['window_days']}. Each section below shows its own exact date range, "
+        "because Search Console data lags a few days behind Analytics."
+    )
 
     bullets = _summary_bullets(gsc, ga4)
     if bullets:
@@ -297,9 +337,9 @@ def build_markdown(site_name: str, windows: dict, gsc: dict | None = None,
         parts.append("\n".join(bullets))
 
     if gsc:
-        parts.append(_gsc_section(gsc))
+        parts.append(_gsc_section(gsc, windows))
     if ga4:
-        parts.append(_ga4_section(ga4))
+        parts.append(_ga4_section(ga4, windows))
 
     footer = "---\n"
     if generated_on:

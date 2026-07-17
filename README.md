@@ -118,8 +118,10 @@ environment variables:
   (macOS/Linux) or Task Scheduler (Windows), once a week.
 - **Without running a server:** use the included GitHub Actions workflow at
   [`.github/workflows/weekly-digest.yml`](.github/workflows/weekly-digest.yml).
-  It runs free on a schedule. Store your key and password as repo Actions
-  secrets. The comments at the top of that file have the exact steps.
+  It runs free on a schedule. Your config and both secrets are stored as
+  encrypted repo Actions secrets and materialized only at run time, so nothing
+  sensitive is ever committed. The comments at the top of that file have the
+  exact steps.
 
 ---
 

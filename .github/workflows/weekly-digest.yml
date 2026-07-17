@@ -1,16 +1,20 @@
 # Runs seo-digest every Monday at 13:00 UTC and emails the digest.
 #
-# Setup (all free, no server needed):
-#   1. In your repo: Settings -> Secrets and variables -> Actions -> New secret
-#      - SEO_DIGEST_SERVICE_ACCOUNT_JSON : paste the FULL contents of your
-#        service-account .json key
-#      - SEO_DIGEST_SMTP_PASSWORD        : your SMTP password (only if email is on)
-#   2. Commit your config.yaml WITHOUT secrets in it (secrets come from above).
-#      Note: config.yaml is gitignored by default. To use it in CI, either remove
-#      it from .gitignore for THIS private repo, or commit a config.ci.yaml and
-#      point the run at it with --config config.ci.yaml.
-#   3. Enable Actions on the repo. It will run on the schedule below, or you can
-#      trigger it by hand from the Actions tab (Run workflow).
+# This runs free on GitHub's servers. Nothing sensitive is ever committed to the
+# repo: your config and both secrets are stored as encrypted GitHub Actions
+# secrets and materialized only at run time.
+#
+# Setup (repo -> Settings -> Secrets and variables -> Actions -> New secret):
+#   1. SEO_DIGEST_CONFIG_B64 : base64 of your finished config.yaml. Create it with:
+#          base64 -w0 config.yaml        (Linux)
+#          base64 -i config.yaml         (macOS)
+#          [Convert]::ToBase64String([IO.File]::ReadAllBytes("config.yaml"))  (PowerShell)
+#      Paste the one-line output as the secret value. Keep email.enabled: true in it.
+#   2. SEO_DIGEST_SERVICE_ACCOUNT_JSON : the FULL contents of your service-account
+#      .json key.
+#   3. SEO_DIGEST_SMTP_PASSWORD : your SMTP password.
+# Then enable Actions. It runs on the schedule below, or trigger it by hand from
+# the Actions tab (Run workflow). config.yaml stays gitignored the whole time.
 
 name: Weekly SEO Digest
 
@@ -32,15 +36,17 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Materialize config from secret
+        env:
+          SEO_DIGEST_CONFIG_B64: ${{ secrets.SEO_DIGEST_CONFIG_B64 }}
+        run: printf '%s' "$SEO_DIGEST_CONFIG_B64" | base64 -d > config.yaml
+
       - name: Generate and email the digest
         env:
           SEO_DIGEST_SERVICE_ACCOUNT_JSON: ${{ secrets.SEO_DIGEST_SERVICE_ACCOUNT_JSON }}
           SEO_DIGEST_SMTP_PASSWORD: ${{ secrets.SEO_DIGEST_SMTP_PASSWORD }}
         run: python -m seo_digest --config config.yaml --email
 
-      - name: Upload the digest as an artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: seo-digest
-          path: digest.md
-          if-no-files-found: ignore
+      - name: Remove the materialized config
+        if: always()
+        run: rm -f config.yaml
