@@ -1,0 +1,39 @@
+# --- Secrets: never commit these ---
+config.yaml
+*.env
+.env
+.env.*
+# Service-account keys and any downloaded Google credentials
+service-account*.json
+*-service-account.json
+*service_account*.json
+credentials*.json
+*-sa.json
+client_secret*.json
+secrets/
+# --- Generated output ---
+digest.md
+digest*.md
+out/
+*.log
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

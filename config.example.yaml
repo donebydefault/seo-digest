@@ -1,0 +1,50 @@
+# seo-digest configuration
+# -------------------------
+# Copy this file to config.yaml and fill in your values:
+#     cp config.example.yaml config.yaml
+#
+# Secrets do NOT go in this file. The service-account key and the SMTP password
+# are read from environment variables so they can never be committed by accident:
+#     SEO_DIGEST_SERVICE_ACCOUNT   = path to your service-account .json key
+#     SEO_DIGEST_SMTP_PASSWORD     = your SMTP password (only if email is on)
+#
+# The README and AGENTS.md walk through every field, including how to create the
+# Google service account and grant it read-only access.
+
+site:
+  # A friendly name for your site. Shows up in the digest heading.
+  name: "My Business"
+
+  # Your GA4 property ID: the number under GA4 Admin -> Property Settings.
+  # Accepts "123456789" or "properties/123456789".
+  # Leave blank ("") to skip Google Analytics and run Search Console only.
+  ga4_property_id: "123456789"
+
+  # Your Search Console property.
+  #   Domain property:      "sc-domain:example.com"
+  #   URL-prefix property:  "https://example.com/"
+  # Leave blank ("") to skip Search Console and run GA4 only.
+  search_console_site: "sc-domain:example.com"
+
+window:
+  # Length of each comparison window, in days (7 = week over week).
+  days: 7
+  # Search Console finalizes data about 3 days late. The Search Console window
+  # ends this many days before today so you compare complete data with complete
+  # data. GA4 is near-real-time and ends yesterday regardless.
+  search_console_lag_days: 3
+
+output:
+  # Where to write the markdown digest.
+  file: "digest.md"
+
+email:
+  # Set enabled: true to also send the digest by email. The password comes from
+  # the SEO_DIGEST_SMTP_PASSWORD environment variable, not this file.
+  enabled: false
+  smtp_host: "smtp.example.com"
+  smtp_port: 465            # 465 = SSL, 587 = STARTTLS
+  username: "you@example.com"
+  from_address: "you@example.com"
+  to_addresses:
+    - "you@example.com"

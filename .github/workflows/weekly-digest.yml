@@ -1,0 +1,46 @@
+# Runs seo-digest every Monday at 13:00 UTC and emails the digest.
+#
+# Setup (all free, no server needed):
+#   1. In your repo: Settings -> Secrets and variables -> Actions -> New secret
+#      - SEO_DIGEST_SERVICE_ACCOUNT_JSON : paste the FULL contents of your
+#        service-account .json key
+#      - SEO_DIGEST_SMTP_PASSWORD        : your SMTP password (only if email is on)
+#   2. Commit your config.yaml WITHOUT secrets in it (secrets come from above).
+#      Note: config.yaml is gitignored by default. To use it in CI, either remove
+#      it from .gitignore for THIS private repo, or commit a config.ci.yaml and
+#      point the run at it with --config config.ci.yaml.
+#   3. Enable Actions on the repo. It will run on the schedule below, or you can
+#      trigger it by hand from the Actions tab (Run workflow).
+
+name: Weekly SEO Digest
+
+on:
+  schedule:
+    - cron: "0 13 * * 1"   # 13:00 UTC every Monday
+  workflow_dispatch: {}      # allow manual runs from the Actions tab
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate and email the digest
+        env:
+          SEO_DIGEST_SERVICE_ACCOUNT_JSON: ${{ secrets.SEO_DIGEST_SERVICE_ACCOUNT_JSON }}
+          SEO_DIGEST_SMTP_PASSWORD: ${{ secrets.SEO_DIGEST_SMTP_PASSWORD }}
+        run: python -m seo_digest --config config.yaml --email
+
+      - name: Upload the digest as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: seo-digest
+          path: digest.md
+          if-no-files-found: ignore
